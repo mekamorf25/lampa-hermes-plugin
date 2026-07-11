@@ -21,8 +21,14 @@
 
 ### Способ 1: через интерфейс Lampa
 1. Открой Lampa → Настройки (шестерёнка)
-2. Плагины → «+» → «Добавить из URL»
-3. Вставь ссылку:
+Вставь ссылку в Lampa (Плагины → «+» → Добавить из URL):
+
+**Короткая ссылка (для пульта ТВ):**
+```
+https://asimut.github.io/l/b.js
+```
+
+**Полная ссылка:**
 ```
 https://raw.githubusercontent.com/Asimut/lampa-hermes-plugin/main/bo-hermes-movie.js
 ```
