@@ -1,0 +1,88 @@
+{
+  "version": "1.0.0",
+  "updated": "2026-07-11",
+  "description": "Автообновляемый список источников. Меняй URL здесь — плагин подхватит сам.",
+  "sources": [
+    {
+      "id": "rezka",
+      "name": "HDRezka",
+      "url": "https://hdrezka.ag",
+      "search": "/engine/ajax/search.php",
+      "lang": "ru",
+      "parser": "rezka",
+      "note": "Использует POST-запросы, парсер встроен в плагин"
+    },
+    {
+      "id": "filmix",
+      "name": "Filmix",
+      "url": "https://filmix.ac",
+      "search": "/api/v2/search",
+      "lang": "ru",
+      "parser": "json"
+    },
+    {
+      "id": "kinogo",
+      "name": "Kinogo",
+      "url": "https://kinogo.zone",
+      "search": "/search",
+      "lang": "ru",
+      "parser": "html"
+    },
+    {
+      "id": "anwap",
+      "name": "ANWAP",
+      "url": "https://anwap.love",
+      "search": "/api/v2/search",
+      "lang": "ru",
+      "parser": "json"
+    },
+    {
+      "id": "uakino",
+      "name": "UAKino",
+      "url": "https://uakino.me",
+      "search": "/index.php?do=search",
+      "lang": "uk",
+      "parser": "html"
+    },
+    {
+      "id": "uafix",
+      "name": "UAFix",
+      "url": "https://uafix.net",
+      "search": "/api/v1/search",
+      "lang": "uk",
+      "parser": "json"
+    },
+    {
+      "id": "eneyida",
+      "name": "Eneyida",
+      "url": "https://eneyida.tv",
+      "search": "/index.php?do=search",
+      "lang": "uk",
+      "parser": "html"
+    },
+    {
+      "id": "uafilm",
+      "name": "UAFilm",
+      "url": "https://uafilm.tv",
+      "search": "/index.php?do=search",
+      "lang": "uk",
+      "parser": "html"
+    },
+    {
+      "id": "kinobase",
+      "name": "KinoBase",
+      "url": "https://kinobase.org",
+      "search": "/search",
+      "lang": "ru",
+      "parser": "html"
+    },
+    {
+      "id": "videocdn",
+      "name": "VideoCDN",
+      "url": "https://videocdn.tv",
+      "search": "/api/short",
+      "lang": "ru",
+      "parser": "json"
+    }
+  ]
+}
