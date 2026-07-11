@@ -1,446 +1,358 @@
 /**
  * Hermes Movie — автообновляемый плагин фильмов для Lampa
- * Version: 1.0.0
- * Author: Hermes Agent
+ * Version: 2.0.0
  * 
- * Фичи:
- * - Автообновление списка источников с GitHub
- * - Локальный кэш — работает даже без интернета
- * - 8+ источников: UAKino, HDRezka, Kinogo, Filmix, ANWAP, UAFix...
- * - Не теряет подписки — всё хранится в облаке
+ * Установка: https://asimut.github.io/l/b.js
+ * GitHub: https://github.com/Asimut/lampa-hermes-plugin
  * 
- * Установка: добавить ссылку на bo-hermes-movie.js в Lampa
+ * Появляется в главном меню как "🎬 Hermes Movie"
  */
 
 (function() {
     'use strict';
 
     // ============ КОНФИГУРАЦИЯ ============
-    const CONFIG = {
-        GITHUB_SOURCES_URL: 'https://raw.githubusercontent.com/Asimut/lampa-hermes-plugin/main/sources.json',
-        CACHE_KEY: 'hermes_movie_cache',
-        SOURCES_CACHE_KEY: 'hermes_movie_sources',
-        UPDATE_INTERVAL: 6 * 60 * 60 * 1000, // каждые 6 часов
-        SEARCH_TIMEOUT: 8000,
-        MAX_RESULTS_PER_SOURCE: 15
-    };
+    var GITHUB_SOURCES_URL = 'https://raw.githubusercontent.com/Asimut/lampa-hermes-plugin/main/sources.json';
+    var CACHE_KEY = 'hm_cache';
+    var SOURCES_KEY = 'hm_sources';
 
     // Встроенные источники (если GitHub недоступен)
-    const BUILTIN_SOURCES = [
-        {id:'uakino',name:'UAKino',url:'https://uakino.me',search:'/index.php?do=search',lang:'uk',parser:'html'},
-        {id:'rezka',name:'HDRezka',url:'https://hdrezka.ag',search:'/engine/ajax/search.php',lang:'ru',parser:'rezka'},
-        {id:'kinogo',name:'Kinogo',url:'https://kinogo.zone',search:'/search',lang:'ru',parser:'html'},
-        {id:'filmix',name:'Filmix',url:'https://filmix.ac',search:'/api/v2/search',lang:'ru',parser:'json'},
-        {id:'anwap',name:'ANWAP',url:'https://anwap.love',search:'/api/v2/search',lang:'ru',parser:'json'},
-        {id:'uafix',name:'UAFix',url:'https://uafix.net',search:'/api/v1/search',lang:'uk',parser:'json'},
-        {id:'eneyida',name:'Eneyida',url:'https://eneyida.tv',search:'/index.php?do=search',lang:'uk',parser:'html'},
-        {id:'uafilm',name:'UAFilm',url:'https://uafilm.tv',search:'/index.php?do=search',lang:'uk',parser:'html'},
-        {id:'kinobase',name:'KinoBase',url:'https://kinobase.org',search:'/search',lang:'ru',parser:'html'},
-        {id:'videocdn',name:'VideoCDN',url:'https://videocdn.tv',search:'/api/short',lang:'ru',parser:'json'}
+    var BUILTIN = [
+        {id:'rezka',name:'HDRezka',url:'https://hdrezka.ag',search:'/engine/ajax/search.php',parser:'rezka'},
+        {id:'filmix',name:'Filmix',url:'https://filmix.ac',search:'/api/v2/search',parser:'json'},
+        {id:'kinogo',name:'Kinogo',url:'https://kinogo.zone',search:'/search',parser:'html'},
+        {id:'anwap',name:'ANWAP',url:'https://anwap.love',search:'/api/v2/search',parser:'json'},
+        {id:'uakino',name:'UAKino',url:'https://uakino.me',search:'/index.php?do=search',parser:'html'},
+        {id:'uafix',name:'UAFix',url:'https://uafix.net',search:'/api/v1/search',parser:'json'},
+        {id:'eneyida',name:'Eneyida',url:'https://eneyida.tv',search:'/index.php?do=search',parser:'html'},
+        {id:'uafilm',name:'UAFilm',url:'https://uafilm.tv',search:'/index.php?do=search',parser:'html'},
+        {id:'kinobase',name:'KinoBase',url:'https://kinobase.org',search:'/search',parser:'html'},
+        {id:'videocdn',name:'VideoCDN',url:'https://videocdn.tv',search:'/api/short',parser:'json'}
     ];
 
-    // ============ УТИЛИТЫ ============
-    // Логгер с префиксом
-    const log = (msg, type='info') => {
-        const prefix = '[Hermes Movie]';
-        if (type === 'error') console.error(prefix, msg);
-        else if (type === 'warn') console.warn(prefix, msg);
-        else console.log(prefix, msg);
-    };
+    var sources = [];
+    var lang = 'ru';
 
-    // Безопасный JSON.parse
-    const safeJSON = (str) => {
-        try { return JSON.parse(str); } 
-        catch(e) { return null; }
-    };
+    // ============ ЛОГ ============
+    function log(msg, type) {
+        type = type || 'log';
+        console[type]('[HM]', msg);
+    }
 
-    // ============ HTTP КЛИЕНТ ============
-    const HTTP = {
-        async get(url, timeout=CONFIG.SEARCH_TIMEOUT) {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), timeout);
-            
-            try {
-                const resp = await fetch(url, {
-                    signal: controller.signal,
-                    headers: {
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                        'Accept': 'application/json, text/html, */*'
+    // ============ HTTP ============
+    function httpGet(url, cb) {
+        var xhr = new XMLHttpRequest();
+        xhr.timeout = 8000;
+        xhr.open('GET', url, true);
+        xhr.setRequestHeader('User-Agent', 'Mozilla/5.0');
+        xhr.onload = function() { cb(null, xhr.responseText, xhr); };
+        xhr.onerror = function() { cb('error'); };
+        xhr.ontimeout = function() { cb('timeout'); };
+        xhr.send();
+    }
+
+    function httpPost(url, body, cb) {
+        var xhr = new XMLHttpRequest();
+        xhr.timeout = 8000;
+        xhr.open('POST', url, true);
+        xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+        xhr.setRequestHeader('User-Agent', 'Mozilla/5.0');
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.onload = function() { cb(null, xhr.responseText, xhr); };
+        xhr.onerror = function() { cb('error'); };
+        xhr.ontimeout = function() { cb('timeout'); };
+        xhr.send(body);
+    }
+
+    // ============ ЗАГРУЗКА ИСТОЧНИКОВ ============
+    function loadSources(cb) {
+        // Пробуем GitHub
+        httpGet(GITHUB_SOURCES_URL, function(err, data) {
+            if (!err && data) {
+                try {
+                    var json = JSON.parse(data);
+                    if (json.sources && json.sources.length > 0) {
+                        sources = json.sources;
+                        localStorage.setItem(SOURCES_KEY, JSON.stringify({s: sources, t: Date.now()}));
+                        log('Загружено с GitHub: ' + sources.length + ' источников');
+                        cb(sources);
+                        return;
                     }
-                });
-                clearTimeout(timer);
-                
-                const ct = resp.headers.get('content-type') || '';
-                if (ct.includes('json')) return await resp.json();
-                return await resp.text();
-            } catch(e) {
-                clearTimeout(timer);
-                throw e;
+                } catch(e) {}
             }
-        },
 
-        async post(url, body, timeout=CONFIG.SEARCH_TIMEOUT) {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), timeout);
-            
+            // Пробуем кэш
             try {
-                const resp = await fetch(url, {
-                    method: 'POST',
-                    signal: controller.signal,
-                    headers: {
-                        'Content-Type': 'application/x-www-form-urlencoded',
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                        'X-Requested-With': 'XMLHttpRequest'
-                    },
-                    body: body
-                });
-                clearTimeout(timer);
-                
-                const ct = resp.headers.get('content-type') || '';
-                if (ct.includes('json')) return await resp.json();
-                return await resp.text();
-            } catch(e) {
-                clearTimeout(timer);
-                throw e;
-            }
-        }
-    };
-
-    // ============ УПРАВЛЕНИЕ ИСТОЧНИКАМИ ============
-    const SourceManager = {
-        sources: [],
-        lastUpdate: 0,
-
-        // Загрузка источников (GitHub → кэш → встроенные)
-        async load() {
-            const cached = this._loadCache();
-            
-            // Пробуем GitHub
-            try {
-                const data = await HTTP.get(CONFIG.GITHUB_SOURCES_URL, 5000);
-                if (data && data.sources) {
-                    this.sources = data.sources;
-                    this.lastUpdate = Date.now();
-                    this._saveCache(data.sources);
-                    log('Источники обновлены с GitHub: ' + this.sources.length + ' шт.');
-                    return this.sources;
+                var cached = JSON.parse(localStorage.getItem(SOURCES_KEY) || '{}');
+                if (cached.s && cached.s.length > 0 && (Date.now() - cached.t < 7*86400000)) {
+                    sources = cached.s;
+                    log('Загружено из кэша: ' + sources.length + ' источников');
+                    cb(sources);
+                    return;
                 }
-            } catch(e) {
-                log('GitHub недоступен: ' + e.message, 'warn');
-            }
+            } catch(e) {}
 
-            // Используем кэш
-            if (cached && cached.length > 0) {
-                log('Загружены из кэша: ' + cached.length + ' источников');
-                this.sources = cached;
-                return cached;
-            }
+            // Встроенные
+            sources = BUILTIN;
+            log('Встроенные источники: ' + sources.length);
+            cb(BUILTIN);
+        });
+    }
 
-            // Fallback — встроенные
-            log('Используем встроенные источники');
-            this.sources = BUILTIN_SOURCES;
-            return BUILTIN_SOURCES;
-        },
+    // ============ ПОИСК ============
+    function searchSource(src, query, cb) {
+        var url, isPost = false, body;
 
-        // Проверить, нужно ли обновление
-        needsUpdate() {
-            return (Date.now() - this.lastUpdate) > CONFIG.UPDATE_INTERVAL;
-        },
-
-        // Получить текущие источники
-        getSources() {
-            return this.sources.length > 0 ? this.sources : BUILTIN_SOURCES;
-        },
-
-        _loadCache() {
-            try {
-                const raw = localStorage.getItem(CONFIG.SOURCES_CACHE_KEY);
-                if (!raw) return null;
-                const data = safeJSON(raw);
-                if (!data || !data.sources) return null;
-                // Проверяем свежесть (не старше 7 дней)
-                if (Date.now() - data.timestamp > 7 * 24 * 60 * 60 * 1000) return null;
-                return data.sources;
-            } catch(e) { return null; }
-        },
-
-        _saveCache(sources) {
-            try {
-                localStorage.setItem(CONFIG.SOURCES_CACHE_KEY, JSON.stringify({
-                    sources: sources,
-                    timestamp: Date.now()
-                }));
-            } catch(e) {
-                log('Не удалось сохранить кэш: ' + e.message, 'warn');
-            }
+        if (src.parser === 'rezka') {
+            url = src.url + src.search;
+            body = 'q=' + encodeURIComponent(query);
+            isPost = true;
+        } else {
+            url = src.url + src.search;
+            if (url.indexOf('?') >= 0) url += '&q=' + encodeURIComponent(query);
+            else url += '?q=' + encodeURIComponent(query);
         }
-    };
 
-    // ============ ПОИСК ПО ИСТОЧНИКАМ ============
-    const Searcher = {
-        // Поиск по всем источникам параллельно
-        async searchAll(query, sources) {
-            log('Поиск: "' + query + '" по ' + sources.length + ' источникам');
+        var fetch = isPost ? httpPost : httpGet;
+        fetch(url, body || undefined, function(err, data) {
+            if (err || !data) { cb([]); return; }
+
+            var results = [];
             
-            const promises = sources.map(src => 
-                this._searchOne(src, query)
-                    .then(results => ({ source: src.name, results }))
-                    .catch(err => ({ source: src.name, results: [], error: err.message }))
-            );
-
-            const allResults = await Promise.all(promises);
-            const found = [];
-            const failed = [];
-
-            allResults.forEach(r => {
-                if (r.results.length > 0) {
-                    found.push(r);
-                } else if (r.error) {
-                    failed.push(r.source);
-                }
-            });
-
-            log('Найдено: ' + found.length + ' источников, не ответили: ' + failed.join(', '));
-            return found;
-        },
-
-        // Поиск по одному источнику
-        async _searchOne(source, query) {
-            const url = source.url + source.search;
-            let data;
-
-            // Rezka использует POST
-            if (source.id === 'rezka') {
-                const body = 'q=' + encodeURIComponent(query);
-                data = await HTTP.post(url, body);
-            } else {
-                const searchUrl = url + (url.includes('?') ? '&' : '?') + 'q=' + encodeURIComponent(query);
-                data = await HTTP.get(searchUrl);
-            }
-
-            return this._parseResults(data, source);
-        },
-
-        // Парсинг результатов
-        _parseResults(data, source) {
-            const results = [];
-
-            if (!data) return results;
-
-            if (source.parser === 'json') {
-                // JSON API
-                const items = Array.isArray(data) ? data : (data.data || data.results || data.items || []);
-                items.slice(0, CONFIG.MAX_RESULTS_PER_SOURCE).forEach(item => {
-                    results.push({
-                        title: item.title || item.name || item.original_title || '',
-                        year: item.year || '',
-                        url: item.url || item.link || '',
-                        poster: item.poster || item.image || item.poster_url || '',
-                        quality: item.quality || '',
-                        source: source.name
+            if (src.parser === 'json' || src.parser === 'rezka') {
+                try {
+                    var json = JSON.parse(data);
+                    var items = Array.isArray(json) ? json : (json.data || json.results || json.items || json.posts || []);
+                    items.slice(0, 10).forEach(function(item) {
+                        results.push({
+                            title: item.title || item.name || '',
+                            year: item.year || '',
+                            url: item.url || item.link || '',
+                            poster: item.poster || item.image || '',
+                            source: src.name
+                        });
                     });
-                });
-            } else {
-                // HTML парсинг
-                const html = typeof data === 'string' ? data : '';
-                if (!html) return results;
+                } catch(e) {}
+            }
 
-                // Ищем ссылки с названиями (универсальный парсер)
-                const linkRegex = /<a[^>]*href=["']([^"']*\/\d+[^"']*|[^"']*film[^"']*|[^"']*serial[^"']*)["'][^>]*>([^<]*(?:фильм|сериал|смотреть|watch)[^<]*)<\/a>/gi;
-                let match;
-                let count = 0;
-
-                while ((match = linkRegex.exec(html)) !== null && count < CONFIG.MAX_RESULTS_PER_SOURCE) {
-                    const href = match[1];
-                    const title = match[2].replace(/<[^>]+>/g, '').trim();
-                    
-                    if (title.length > 3) {
+            if (results.length === 0 && src.parser === 'html') {
+                // Парсим ссылки из HTML
+                var re = /<a[^>]*href="([^"]*)"[^>]*>([^<]{5,100})<\/a>/gi;
+                var match, count = 0;
+                var seen = {};
+                while ((match = re.exec(data)) !== null && count < 10) {
+                    var href = match[1];
+                    var title = match[2].replace(/<[^>]+>/g, '').trim();
+                    if (title.length > 3 && !seen[title]) {
+                        seen[title] = true;
                         results.push({
                             title: title,
-                            url: href.startsWith('http') ? href : source.url + href,
-                            source: source.name
+                            url: href.indexOf('http') === 0 ? href : src.url + href,
+                            source: src.name
                         });
                         count++;
                     }
                 }
-
-                // Альтернативный поиск: карточки фильмов
-                if (results.length === 0) {
-                    const cardRegex = /class=["'][^"']*(?:movie|film|card|item)[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi;
-                    while ((match = cardRegex.exec(html)) !== null && results.length < CONFIG.MAX_RESULTS_PER_SOURCE) {
-                        const block = match[1];
-                        const titleMatch = block.match(/(?:title|alt)=["']([^"']+)["']/i) || block.match(/>([^<]{5,80})</);
-                        const urlMatch = block.match(/href=["']([^"']+)["']/i);
-                        const imgMatch = block.match(/src=["']([^"']+)["']/i);
-
-                        if (titleMatch && urlMatch) {
-                            results.push({
-                                title: titleMatch[1].trim(),
-                                url: urlMatch[1].startsWith('http') ? urlMatch[1] : source.url + urlMatch[1],
-                                poster: imgMatch ? imgMatch[1] : '',
-                                source: source.name
-                            });
-                        }
-                    }
-                }
             }
 
-            return results;
-        }
-    };
-
-    // ============ КЭШ РЕЗУЛЬТАТОВ ============
-    const ResultCache = {
-        // Сохранить результаты поиска
-        save(query, results) {
-            try {
-                const cache = this._load();
-                cache[query.toLowerCase()] = {
-                    results: results,
-                    timestamp: Date.now()
-                };
-                // Чистим старые (> 24ч)
-                const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-                Object.keys(cache).forEach(k => {
-                    if (cache[k].timestamp < cutoff) delete cache[k];
-                });
-                localStorage.setItem(CONFIG.CACHE_KEY, JSON.stringify(cache));
-            } catch(e) {
-                log('Ошибка сохранения кэша: ' + e.message, 'warn');
-            }
-        },
-
-        // Загрузить результаты из кэша (валидны 2 часа)
-        load(query) {
-            try {
-                const cache = this._load();
-                const entry = cache[query.toLowerCase()];
-                if (entry && (Date.now() - entry.timestamp) < 2 * 60 * 60 * 1000) {
-                    log('Найдено в кэше: ' + query);
-                    return entry.results;
-                }
-            } catch(e) {}
-            return null;
-        },
-
-        // Очистить весь кэш
-        clear() {
-            localStorage.removeItem(CONFIG.CACHE_KEY);
-            log('Кэш очищен');
-        },
-
-        _load() {
-            try {
-                const raw = localStorage.getItem(CONFIG.CACHE_KEY);
-                return raw ? safeJSON(raw) || {} : {};
-            } catch(e) { return {}; }
-        }
-    };
-
-    // ============ ИНТЕГРАЦИЯ С LAMPA ============
-    const LampaPlugin = {
-        initialized: false,
-
-        async init() {
-            if (this.initialized) return;
-            
-            log('Инициализация v' + '1.0.0');
-            
-            // Загружаем источники
-            await SourceManager.load();
-            
-            // Регистрируем плагин
-            if (typeof Lampa !== 'undefined') {
-                this._register();
-            }
-            
-            this.initialized = true;
-            
-            // Периодическое обновление источников
-            setInterval(async () => {
-                if (SourceManager.needsUpdate()) {
-                    await SourceManager.load();
-                }
-            }, CONFIG.UPDATE_INTERVAL);
-
-            log('Готов к работе!');
-        },
-
-        _register() {
-            // Добавляем пункт в главное меню
-            const manifest = {
-                type: 'video',
-                version: '1.0.0',
-                name: 'Hermes Movie',
-                description: 'Автообновляемый поиск фильмов',
-                component: 'hermes-movie',
-                search: true
-            };
-
-            Lampa.Manifest.plugins = Lampa.Manifest.plugins || {};
-            Lampa.Manifest.plugins['hermes-movie'] = manifest;
-
-            log('Плагин зарегистрирован в Lampa');
-        },
-
-        // Главный метод поиска — вызывается из Lampa
-        async search(query) {
-            log('Поиск: ' + query);
-
-            // Проверяем кэш
-            const cached = ResultCache.load(query);
-            if (cached) return cached;
-
-            // Обновляем источники если нужно
-            if (SourceManager.needsUpdate()) {
-                SourceManager.load(); // не ждём, фоном
-            }
-
-            // Ищем по всем источникам
-            const sources = SourceManager.getSources();
-            const results = await Searcher.searchAll(query, sources);
-
-            // Сохраняем в кэш
-            const flatResults = [];
-            results.forEach(src => {
-                src.results.forEach(r => flatResults.push(r));
-            });
-            ResultCache.save(query, { results: flatResults, sources: results });
-
-            return { results: flatResults, sources: results };
-        },
-
-        // Получить информацию о состоянии
-        getStatus() {
-            return {
-                version: '1.0.0',
-                sources: SourceManager.getSources().length,
-                cacheSize: Object.keys(ResultCache._load()).length,
-                lastUpdate: SourceManager.lastUpdate ? new Date(SourceManager.lastUpdate).toLocaleString() : 'никогда',
-                initialized: this.initialized
-            };
-        }
-    };
-
-    // ============ АВТОЗАПУСК ============
-    // Ждём загрузки Lampa и стартуем
-    if (typeof Lampa !== 'undefined') {
-        LampaPlugin.init();
-    } else {
-        // Lampa ещё не загружен — ждём
-        const checkInterval = setInterval(() => {
-            if (typeof Lampa !== 'undefined') {
-                clearInterval(checkInterval);
-                LampaPlugin.init();
-            }
-        }, 500);
+            cb(results);
+        });
     }
 
-    // Экспортируем для ручного управления
-    window.HermesMovie = LampaPlugin;
-    window.HermesMovie.clearCache = () => ResultCache.clear();
-    window.HermesMovie.updateSources = () => SourceManager.load();
-    window.HermesMovie.getStatus = () => LampaPlugin.getStatus();
+    function searchAll(query, cb) {
+        var allResults = [];
+        var done = 0;
+        var srcs = sources.length > 0 ? sources : BUILTIN;
 
-    log('Hermes Movie загружен. window.HermesMovie доступен для консоли.');
+        if (srcs.length === 0) { cb([]); return; }
+
+        srcs.forEach(function(src) {
+            searchSource(src, query, function(results) {
+                done++;
+                allResults = allResults.concat(results.map(function(r, i) {
+                    return {id: src.id + '_' + i, title: r.title, year: r.year, url: r.url, poster: r.poster, source: src.name, data: r};
+                }));
+                
+                if (done >= srcs.length) {
+                    log('Найдено: ' + allResults.length);
+                    cb(allResults);
+                }
+            });
+        });
+    }
+
+    // ============ КОМПОНЕНТ ПОИСКА ============
+    function HermesSearchComponent(obj) {
+        var self = this;
+        var scroll = new Lampa.Scroll({mask: true, over: true});
+        var html = $('<div></div>');
+
+        this.create = function() {
+            // Показываем поле ввода
+            Lampa.Input.edit({
+                free: true,
+                nosave: true
+            }, function(query) {
+                if (query && query.trim()) {
+                    self.doSearch(query.trim());
+                } else {
+                    Lampa.Controller.toggle('menu');
+                }
+            });
+            return scroll.render();
+        };
+
+        this.doSearch = function(query) {
+            Lampa.Loading.start();
+            
+            // Пробуем кэш
+            try {
+                var cache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+                var key = query.toLowerCase();
+                if (cache[key] && (Date.now() - cache[key].t) < 2*3600000) {
+                    Lampa.Loading.stop();
+                    self.showResults(cache[key].r);
+                    return;
+                }
+            } catch(e) {}
+
+            // Ищем
+            searchAll(query, function(results) {
+                Lampa.Loading.stop();
+                
+                // Кэшируем
+                try {
+                    var cache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+                    cache[query.toLowerCase()] = {r: results, t: Date.now()};
+                    localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+                } catch(e) {}
+
+                self.showResults(results);
+            });
+        };
+
+        this.showResults = function(results) {
+            html.empty();
+            scroll.clear();
+            scroll.reset();
+
+            if (results.length === 0) {
+                html.html('<div style="padding:40px;text-align:center;color:#888;font-size:16px;">Ничего не найдено</div>');
+                scroll.append(html);
+                Lampa.Controller.enable('content');
+                return;
+            }
+
+            // Группируем по источнику
+            var bySource = {};
+            results.forEach(function(r) {
+                var s = r.source || 'Другое';
+                if (!bySource[s]) bySource[s] = [];
+                bySource[s].push(r);
+            });
+
+            Object.keys(bySource).forEach(function(srcName) {
+                var items = bySource[srcName];
+                
+                // Заголовок источника
+                var header = $('<div style="padding:12px 20px 6px;color:#aaa;font-size:13px;font-weight:bold;">' + srcName + ' (' + items.length + ')</div>');
+                html.append(header);
+
+                // Карточки
+                items.forEach(function(item) {
+                    var card = Lampa.Template.get('card', {
+                        id: item.id,
+                        title: item.title,
+                        img: item.poster || '',
+                        release_date: item.year || ''
+                    });
+
+                    card.on('hover:enter', function() {
+                        self.playItem(item);
+                    });
+
+                    html.append(card);
+                });
+            });
+
+            scroll.append(html);
+            Lampa.Controller.enable('content');
+        };
+
+        this.playItem = function(item) {
+            if (item.url) {
+                Lampa.Player.play({
+                    url: item.url,
+                    title: item.title,
+                    movie: {title: item.title, id: item.id}
+                });
+            } else {
+                Lampa.Noty.show('Нет ссылки для воспроизведения');
+            }
+        };
+
+        this.destroy = function() {
+            html.remove();
+            scroll.destroy();
+        };
+    }
+
+    // ============ ЗАПУСК ============
+    function start() {
+        log('Запуск v2.0.0');
+
+        // Регистрируем компонент
+        if (Lampa && Lampa.Component) {
+            Lampa.Component.add('hermes_search', HermesSearchComponent);
+            log('Компонент зарегистрирован');
+        }
+
+        // Добавляем кнопку в меню
+        if (Lampa && Lampa.Menu) {
+            Lampa.Menu.addButton('\uD83C\uDFAC', 'Hermes Movie', function() {
+                Lampa.Activity.push({
+                    url: '',
+                    title: 'Hermes Movie',
+                    component: 'hermes_search',
+                    page: 1
+                });
+            });
+            log('Кнопка меню добавлена');
+        }
+
+        // Загружаем источники
+        loadSources(function(s) {
+            log('Готово! Источников: ' + s.length);
+        });
+
+        // Экспорт в консоль
+        window.HM = {
+            search: function(q, cb) { searchAll(q, cb); },
+            sources: function() { return sources; },
+            reload: function() { loadSources(function(s) { log('Обновлено: ' + s.length); }); }
+        };
+
+        log('✅ Hermes Movie готов. Ищи \uD83C\uDFAC в меню!');
+    }
+
+    // Ждём Lampa
+    if (window.appready) {
+        start();
+    } else if (Lampa && Lampa.Listener) {
+        Lampa.Listener.follow('app', function(e) {
+            if (e.type === 'ready') start();
+        });
+    } else {
+        var tries = 0;
+        var iv = setInterval(function() {
+            tries++;
+            if (window.appready || (Lampa && Lampa.Listener)) {
+                clearInterval(iv);
+                start();
+            } else if (tries > 30) {
+                clearInterval(iv);
+                log('Lampa не найдена', 'error');
+            }
+        }, 1000);
+    }
 })();
