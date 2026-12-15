@@ -3,15 +3,15 @@
  * Не создаёт новых кнопок, работает через существующую кнопку "Смотреть"
  * 
  * Установка: https://asimut.github.io/l/b.js (короткая ссылка)
- * GitHub: https://github.com/Asimut/lampa-hermes-plugin
+ * GitHub: https://raw.githubusercontent.com/mekamorf25/lampa-hermes-plugin/refs/heads/main/sources.json
  */
 (function(){
 'use strict';
 
 // Источники (меняются через GitHub)
 var SOURCES = [
-    {id:'rezka',name:'HDRezka',url:'https://hdrezka.ag',search:'/engine/ajax/search.php',type:'rezka'},
-    {id:'filmix',name:'Filmix',url:'https://filmix.ac',search:'/api/v2/search',type:'json'},
+    {id:'rezka',name:'HDRezka',url:'https://rezka.ag',search:'/engine/ajax/search.php',type:'rezka'},
+    {id:'filmix',name:'Filmix',url:'https://filmix.gg',search:'/api/v2/search',type:'json'},
     {id:'kinogo',name:'Kinogo',url:'https://kinogo.zone',search:'/search',type:'html'},
     {id:'uakino',name:'UAKino',url:'https://uakino.me',search:'/index.php?do=search',type:'html'},
     {id:'uafix',name:'UAFix',url:'https://uafix.net',search:'/api/v1/search',type:'json'},
