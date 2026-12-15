@@ -6,7 +6,7 @@
     {
       "id": "rezka",
       "name": "HDRezka",
-      "url": "https://hdrezka.ag",
+      "url": "https://rezka.ag/",
       "search": "/engine/ajax/search.php",
       "lang": "ru",
       "parser": "rezka",
@@ -15,7 +15,7 @@
     {
       "id": "filmix",
       "name": "Filmix",
-      "url": "https://filmix.ac",
+      "url": "https://filmix.gg/",
       "search": "/api/v2/search",
       "lang": "ru",
       "parser": "json"
